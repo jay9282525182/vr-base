@@ -1,20 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>WebXR Base Template</title>
-  <style>
-    html, body { margin: 0; overflow: hidden; background: #b8c4cc; }
-  </style>
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
-    }
-  }
-  </script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My City Game</title>
+<style>html, body { margin: 0; overflow: hidden; background: #9fd0ee; }</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+} }
+</script>
 </head>
 <body>
 <script type="module">
@@ -22,211 +18,168 @@ import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 
-/* ========== 1. SETTINGS ========== */
-const CONFIG = {
-  moveSpeed: 2.0,                             // meters per second
-  snapAngle: THREE.MathUtils.degToRad(30),    // snap turn size
-  deadzone: 0.15,                             // ignores small stick drift
-  seatedBoost: 0.5                            // extra height when seated (meters)
-};
+/* ===== SETTINGS ===== */
+const CONFIG = { moveSpeed: 3, snapAngle: Math.PI / 6, deadzone: 0.15, seatedBoost: 0.5, bodyRadius: 0.3 };
 
-/* ========== 2. CORE SETUP ========== */
+/* ===== SETUP ===== */
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xb8c4cc);
-scene.fog = new THREE.Fog(0xb8c4cc, 15, 50);
+scene.background = new THREE.Color(0x9fd0ee);
+scene.fog = new THREE.Fog(0x9fd0ee, 30, 110);
 
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 200);
-camera.position.set(0, 1.6, 0);               // desktop preview only; VR overrides this
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
+camera.position.set(0, 1.6, 0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio);
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType('local-floor');   // y = 0 is your real floor
 document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
-// The "player rig". Move this to move the player.
-// Never move the camera directly in VR: the headset controls it.
 const player = new THREE.Group();
 player.add(camera);
 scene.add(player);
 
-/* ========== 3. ENVIRONMENT ========== */
-function createEnvironment() {
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.0));
+/* ===== CITY ===== */
+const solids = [];   // things you can't walk through
 
-  const sun = new THREE.DirectionalLight(0xffffff, 1.0);
+function addFlat(width, depth, color, x, y, z) {
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, depth),
+    new THREE.MeshLambertMaterial({ color })
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+}
+
+function addBuilding(x, z, size, height, color) {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(size, height, size),
+    new THREE.MeshLambertMaterial({ color })
+  );
+  mesh.position.set(x, height / 2, z);
+  scene.add(mesh);
+  const half = size / 2 + CONFIG.bodyRadius;
+  solids.push({ minX: x - half, maxX: x + half, minZ: z - half, maxZ: z + half });
+}
+
+function createCity() {
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2));
+  const sun = new THREE.DirectionalLight(0xfff2dd, 1.2);
   sun.position.set(3, 10, 5);
   scene.add(sun);
 
-  const floor = new THREE.Mesh(
-    new THREE.PlaneGeometry(100, 100),
-    new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 1 })
-  );
-  floor.rotation.x = -Math.PI / 2;
-  scene.add(floor);
+  addFlat(200, 200, 0xbdb7aa, 0, 0, 0);          // ground
 
-  const grid = new THREE.GridHelper(100, 100, 0x666666, 0x666666);
-  grid.position.y = 0.005;                    // just above floor to prevent flicker
-  grid.material.transparent = true;
-  grid.material.opacity = 0.5;
-  scene.add(grid);
-}
+  for (const p of [-40, -20, 0, 20, 40]) {       // streets
+    addFlat(8, 90, 0x444444, p, 0.01, 0);
+    addFlat(90, 8, 0x444444, 0, 0.02, p);
+    addFlat(0.15, 90, 0xe8c547, p, 0.03, 0);
+  }
 
-/* ========== 4. WORLD OBJECTS (add new things here) ========== */
-function createWorldObjects() {
-  // Example:
-  // const box = new THREE.Mesh(
-  //   new THREE.BoxGeometry(0.5, 0.5, 0.5),
-  //   new THREE.MeshStandardMaterial({ color: 0x3377ff })
-  // );
-  // box.position.set(0, 0.25, -2);
-  // scene.add(box);
-}
-
-/* ========== 5. CONTROLLERS (visuals) ========== */
-function createControllers() {
-  const modelFactory = new XRControllerModelFactory();
-  const rayGeometry = new THREE.BufferGeometry().setFromPoints([
-    new THREE.Vector3(0, 0, 0),
-    new THREE.Vector3(0, 0, -1)
-  ]);
-
-  for (let i = 0; i < 2; i++) {
-    // Grip space: where the controller is held (shows the model)
-    const grip = renderer.xr.getControllerGrip(i);
-    grip.add(modelFactory.createControllerModel(grip));
-    player.add(grip);
-
-    // Target ray space: where the controller is pointing
-    const pointer = renderer.xr.getController(i);
-    const ray = new THREE.Line(rayGeometry, new THREE.LineBasicMaterial({ color: 0xffffff }));
-    ray.scale.z = 0.5;
-    pointer.add(ray);
-    player.add(pointer);
+  const colors = [0xf2a7a0, 0x8fd3c8, 0xf6d58e, 0xb9a7e0, 0xf5f0e6];
+  let n = 0;
+  for (const x of [-30, -10, 10, 30]) {
+    for (const z of [-30, -10, 10, 30]) {
+      addBuilding(x, z, 9, 5 + (n * 7) % 11, colors[n % colors.length]);
+      n++;
+    }
   }
 }
 
-/* ========== 6. INPUT ========== */
-function emptyHand() {
-  return {
-    stickX: 0, stickY: 0,     // -1 to 1 (pushing forward gives negative Y)
-    trigger: 0,               // 0 to 1
-    squeeze: 0,               // 0 to 1
-    stickClick: false,
-    primary: false,           // A (right) or X (left)
-    secondary: false,         // B (right) or Y (left)
-    triggerPressed: false
-  };
+/* ===== CONTROLLERS ===== */
+function createControllers() {
+  const factory = new XRControllerModelFactory();
+  for (let i = 0; i < 2; i++) {
+    const grip = renderer.xr.getControllerGrip(i);
+    grip.add(factory.createControllerModel(grip));
+    player.add(grip);
+  }
 }
 
+/* ===== INPUT ===== */
+const emptyHand = () => ({ stickX: 0, stickY: 0, trigger: 0, squeeze: 0, primary: false, secondary: false });
 const input = { left: emptyHand(), right: emptyHand() };
-const previous = { left: emptyHand(), right: emptyHand() };
+let wasA = false;
 
-// Removes stick drift while keeping movement smooth
-function applyDeadzone(x, y) {
-  const length = Math.hypot(x, y);
-  if (length < CONFIG.deadzone) return [0, 0];
-  const scaled = Math.min((length - CONFIG.deadzone) / (1 - CONFIG.deadzone), 1);
-  return [(x / length) * scaled, (y / length) * scaled];
-}
+const dead = (v) => Math.abs(v) < CONFIG.deadzone ? 0 : v;
 
 function readInput() {
-  Object.assign(previous.left, input.left);
-  Object.assign(previous.right, input.right);
-  Object.assign(input.left, emptyHand());
-  Object.assign(input.right, emptyHand());
-
+  input.left = emptyHand();
+  input.right = emptyHand();
   const session = renderer.xr.getSession();
   if (!session) return;
-
   for (const source of session.inputSources) {
     const pad = source.gamepad;
     const hand = input[source.handedness];
     if (!pad || !hand) continue;
-
-    [hand.stickX, hand.stickY] = applyDeadzone(pad.axes[2] ?? 0, pad.axes[3] ?? 0);
+    hand.stickX = dead(pad.axes[2] ?? 0);
+    hand.stickY = dead(pad.axes[3] ?? 0);
     hand.trigger = pad.buttons[0]?.value ?? 0;
-    hand.triggerPressed = pad.buttons[0]?.pressed ?? false;
     hand.squeeze = pad.buttons[1]?.value ?? 0;
-    hand.stickClick = pad.buttons[3]?.pressed ?? false;
     hand.primary = pad.buttons[4]?.pressed ?? false;
     hand.secondary = pad.buttons[5]?.pressed ?? false;
   }
 }
 
-// True only on the first frame a button is pressed
-function justPressed(handName, button) {
-  return input[handName][button] && !previous[handName][button];
-}
-
-/* ========== 7. PLAYER MOVEMENT ========== */
+/* ===== MOVEMENT ===== */
 const UP = new THREE.Vector3(0, 1, 0);
-const headPosition = new THREE.Vector3();
-const headRotation = new THREE.Quaternion();
-const headEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const head = new THREE.Vector3();
+const look = new THREE.Quaternion();
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
 const move = new THREE.Vector3();
 let snapReady = true;
 let seated = false;
 
 function updateMovement(delta) {
-  // Left stick: walk in the direction you are looking
-  camera.getWorldQuaternion(headRotation);
-  headEuler.setFromQuaternion(headRotation);
-  move.set(input.left.stickX, 0, input.left.stickY).applyAxisAngle(UP, headEuler.y);
+  euler.setFromQuaternion(camera.getWorldQuaternion(look));
+  move.set(input.left.stickX, 0, input.left.stickY).clampLength(0, 1).applyAxisAngle(UP, euler.y);
   player.position.addScaledVector(move, CONFIG.moveSpeed * delta);
 
-  // Right stick: snap turn around your head, not the room center
   const turn = input.right.stickX;
   if (snapReady && Math.abs(turn) > 0.6) {
     const angle = -Math.sign(turn) * CONFIG.snapAngle;
-    camera.getWorldPosition(headPosition);
-    player.position.sub(headPosition).applyAxisAngle(UP, angle).add(headPosition);
+    camera.getWorldPosition(head);
+    player.position.sub(head).applyAxisAngle(UP, angle).add(head);
     player.rotateY(angle);
     snapReady = false;
   } else if (Math.abs(turn) < 0.3) {
     snapReady = true;
   }
 
-  // A button: switch between standing and seated height
-  if (justPressed('right', 'primary')) {
+  if (input.right.primary && !wasA) {
     seated = !seated;
     player.position.y = seated ? CONFIG.seatedBoost : 0;
   }
-
-  // Add jumping, flying, collisions, etc. here
+  wasA = input.right.primary;
 }
 
-/* ========== 8. GAME LOGIC (add behavior here) ========== */
-function updateWorld(delta) {
-  // Example:
-  // if (justPressed('right', 'triggerPressed')) console.log('Right trigger');
+function blockWalls() {
+  if (!renderer.xr.isPresenting) return;
+  camera.getWorldPosition(head);
+  for (const s of solids) {
+    if (head.x <= s.minX || head.x >= s.maxX || head.z <= s.minZ || head.z >= s.maxZ) continue;
+    const left = s.minX - head.x, right = s.maxX - head.x;
+    const back = s.minZ - head.z, front = s.maxZ - head.z;
+    const pushX = -left < right ? left : right;
+    const pushZ = -back < front ? back : front;
+    if (Math.abs(pushX) < Math.abs(pushZ)) player.position.x += pushX;
+    else player.position.z += pushZ;
+  }
 }
 
-/* ========== 9. MAIN LOOP ========== */
-createEnvironment();
-createWorldObjects();
+/* ===== MAIN LOOP ===== */
+createCity();
 createControllers();
 
 let lastTime = null;
-
 renderer.setAnimationLoop((time) => {
-  // Seconds since last frame, capped to avoid big jumps after pauses
   const delta = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.05);
   lastTime = time;
-
   readInput();
   updateMovement(delta);
-  updateWorld(delta);
+  blockWalls();
   renderer.render(scene, camera);
-});
-
-window.addEventListener('resize', () => {
-  if (renderer.xr.isPresenting) return;
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
 });
 </script>
 </body>
