@@ -19,12 +19,12 @@ import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
 
 /* ===== SETTINGS ===== */
-const CONFIG = { moveSpeed: 3, snapAngle: Math.PI / 6, deadzone: 0.15, seatedBoost: 0.5, bodyRadius: 0.3 };
+const CONFIG = { moveSpeed: 4, snapAngle: Math.PI / 6, deadzone: 0.15, seatedBoost: 0.5, bodyRadius: 0.3, mapEdge: 84 };
 
 /* ===== SETUP ===== */
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x9fd0ee);
-scene.fog = new THREE.Fog(0x9fd0ee, 30, 110);
+scene.fog = new THREE.Fog(0x9fd0ee, 40, 140);
 
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
 camera.position.set(0, 1.6, 0);
@@ -69,18 +69,19 @@ function createCity() {
   sun.position.set(3, 10, 5);
   scene.add(sun);
 
-  addFlat(200, 200, 0xbdb7aa, 0, 0, 0);          // ground
+  addFlat(220, 220, 0xbdb7aa, 0, 0, 0);          // ground
 
-  for (const p of [-40, -20, 0, 20, 40]) {       // streets
-    addFlat(8, 90, 0x444444, p, 0.01, 0);
-    addFlat(90, 8, 0x444444, 0, 0.02, p);
-    addFlat(0.15, 90, 0xe8c547, p, 0.03, 0);
+  for (const p of [-80, -60, -40, -20, 0, 20, 40, 60, 80]) {   // streets
+    addFlat(8, 170, 0x444444, p, 0.02, 0);
+    addFlat(170, 8, 0x444444, 0, 0.04, p);
+    addFlat(0.15, 170, 0xe8c547, p, 0.06, 0);
   }
 
   const colors = [0xf2a7a0, 0x8fd3c8, 0xf6d58e, 0xb9a7e0, 0xf5f0e6];
+  const blocks = [-70, -50, -30, -10, 10, 30, 50, 70];
   let n = 0;
-  for (const x of [-30, -10, 10, 30]) {
-    for (const z of [-30, -10, 10, 30]) {
+  for (const x of blocks) {
+    for (const z of blocks) {
       addBuilding(x, z, 9, 5 + (n * 7) % 11, colors[n % colors.length]);
       n++;
     }
@@ -157,6 +158,14 @@ function updateMovement(delta) {
 function blockWalls() {
   if (!renderer.xr.isPresenting) return;
   camera.getWorldPosition(head);
+
+  // Keep the player on the map
+  const edge = CONFIG.mapEdge;
+  player.position.x += THREE.MathUtils.clamp(head.x, -edge, edge) - head.x;
+  player.position.z += THREE.MathUtils.clamp(head.z, -edge, edge) - head.z;
+
+  // Keep the player out of buildings
+  camera.getWorldPosition(head);
   for (const s of solids) {
     if (head.x <= s.minX || head.x >= s.maxX || head.z <= s.minZ || head.z >= s.maxZ) continue;
     const left = s.minX - head.x, right = s.maxX - head.x;
@@ -184,17 +193,3 @@ renderer.setAnimationLoop((time) => {
 </script>
 </body>
 </html>
-// BIGGER MAP
-for (const p of [-80, -60, -40, -20, 0, 20, 40, 60, 80]) {
-  addFlat(8, 170, 0x444444, p, 0.04, 0);
-  addFlat(170, 8, 0x444444, 0, 0.05, p);
-  addFlat(0.15, 170, 0xe8c547, p, 0.06, 0);
-}
-for (const x of [-70, -50, -30, -10, 10, 30, 50, 70]) {
-  for (const z of [-70, -50, -30, -10, 10, 30, 50, 70]) {
-    if (Math.abs(x) <= 30 && Math.abs(z) <= 30) continue; // already built
-    const colors = [0xf2a7a0, 0x8fd3c8, 0xf6d58e, 0xb9a7e0, 0xf5f0e6];
-    const height = 5 + (Math.abs(x * 7 + z * 3) / 10) % 11;
-    addBuilding(x, z, 9, height, colors[(Math.abs(x + z * 3) / 10) % 5]);
-  }
-}
