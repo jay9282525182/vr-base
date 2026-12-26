@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My City Game</title>
-<style>html, body { margin: 0; overflow: hidden; background: #9fd0ee; }</style>
+<style>html, body { margin: 0; overflow: hidden; }</style>
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
@@ -17,179 +17,31 @@
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-/* ===== SETTINGS ===== */
-const CONFIG = { moveSpeed: 4, snapAngle: Math.PI / 6, deadzone: 0.15, seatedBoost: 0.5, bodyRadius: 0.3, mapEdge: 84 };
-
-/* ===== SETUP ===== */
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9fd0ee);
-scene.fog = new THREE.Fog(0x9fd0ee, 40, 140);
-
-const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
+scene.fog = new THREE.Fog(0xcfdde8, 50, 150);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 300);
 camera.position.set(0, 1.6, 0);
-
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
-
 const player = new THREE.Group();
 player.add(camera);
 scene.add(player);
 
-/* ===== CITY ===== */
-const solids = [];   // things you can't walk through
-
-function addFlat(width, depth, color, x, y, z) {
-  const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(width, depth),
-    new THREE.MeshLambertMaterial({ color })
-  );
-  mesh.rotation.x = -Math.PI / 2;
-  mesh.position.set(x, y, z);
-  scene.add(mesh);
+/* ===== TEXTURES ===== */
+function canvasTexture(w, h, draw) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  draw(c.getContext('2d'));
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 4;
+  return t;
 }
 
-function addBuilding(x, z, size, height, color) {
-  const mesh = new THREE.Mesh(
-    new THREE.BoxGeometry(size, height, size),
-    new THREE.MeshLambertMaterial({ color })
-  );
-  mesh.position.set(x, height / 2, z);
-  scene.add(mesh);
-  const half = size / 2 + CONFIG.bodyRadius;
-  solids.push({ minX: x - half, maxX: x + half, minZ: z - half, maxZ: z + half });
-}
-
-function createCity() {
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2));
-  const sun = new THREE.DirectionalLight(0xfff2dd, 1.2);
-  sun.position.set(3, 10, 5);
-  scene.add(sun);
-
-  addFlat(220, 220, 0xbdb7aa, 0, 0, 0);          // ground
-
-  for (const p of [-80, -60, -40, -20, 0, 20, 40, 60, 80]) {   // streets
-    addFlat(8, 170, 0x444444, p, 0.02, 0);
-    addFlat(170, 8, 0x444444, 0, 0.04, p);
-    addFlat(0.15, 170, 0xe8c547, p, 0.06, 0);
-  }
-
-  const colors = [0xf2a7a0, 0x8fd3c8, 0xf6d58e, 0xb9a7e0, 0xf5f0e6];
-  const blocks = [-70, -50, -30, -10, 10, 30, 50, 70];
-  let n = 0;
-  for (const x of blocks) {
-    for (const z of blocks) {
-      addBuilding(x, z, 9, 5 + (n * 7) % 11, colors[n % colors.length]);
-      n++;
-    }
-  }
-}
-
-/* ===== CONTROLLERS ===== */
-function createControllers() {
-  const factory = new XRControllerModelFactory();
-  for (let i = 0; i < 2; i++) {
-    const grip = renderer.xr.getControllerGrip(i);
-    grip.add(factory.createControllerModel(grip));
-    player.add(grip);
-  }
-}
-
-/* ===== INPUT ===== */
-const emptyHand = () => ({ stickX: 0, stickY: 0, trigger: 0, squeeze: 0, primary: false, secondary: false });
-const input = { left: emptyHand(), right: emptyHand() };
-let wasA = false;
-
-const dead = (v) => Math.abs(v) < CONFIG.deadzone ? 0 : v;
-
-function readInput() {
-  input.left = emptyHand();
-  input.right = emptyHand();
-  const session = renderer.xr.getSession();
-  if (!session) return;
-  for (const source of session.inputSources) {
-    const pad = source.gamepad;
-    const hand = input[source.handedness];
-    if (!pad || !hand) continue;
-    hand.stickX = dead(pad.axes[2] ?? 0);
-    hand.stickY = dead(pad.axes[3] ?? 0);
-    hand.trigger = pad.buttons[0]?.value ?? 0;
-    hand.squeeze = pad.buttons[1]?.value ?? 0;
-    hand.primary = pad.buttons[4]?.pressed ?? false;
-    hand.secondary = pad.buttons[5]?.pressed ?? false;
-  }
-}
-
-/* ===== MOVEMENT ===== */
-const UP = new THREE.Vector3(0, 1, 0);
-const head = new THREE.Vector3();
-const look = new THREE.Quaternion();
-const euler = new THREE.Euler(0, 0, 0, 'YXZ');
-const move = new THREE.Vector3();
-let snapReady = true;
-let seated = false;
-
-function updateMovement(delta) {
-  euler.setFromQuaternion(camera.getWorldQuaternion(look));
-  move.set(input.left.stickX, 0, input.left.stickY).clampLength(0, 1).applyAxisAngle(UP, euler.y);
-  player.position.addScaledVector(move, CONFIG.moveSpeed * delta);
-
-  const turn = input.right.stickX;
-  if (snapReady && Math.abs(turn) > 0.6) {
-    const angle = -Math.sign(turn) * CONFIG.snapAngle;
-    camera.getWorldPosition(head);
-    player.position.sub(head).applyAxisAngle(UP, angle).add(head);
-    player.rotateY(angle);
-    snapReady = false;
-  } else if (Math.abs(turn) < 0.3) {
-    snapReady = true;
-  }
-
-  if (input.right.primary && !wasA) {
-    seated = !seated;
-    player.position.y = seated ? CONFIG.seatedBoost : 0;
-  }
-  wasA = input.right.primary;
-}
-
-function blockWalls() {
-  if (!renderer.xr.isPresenting) return;
-  camera.getWorldPosition(head);
-
-  // Keep the player on the map
-  const edge = CONFIG.mapEdge;
-  player.position.x += THREE.MathUtils.clamp(head.x, -edge, edge) - head.x;
-  player.position.z += THREE.MathUtils.clamp(head.z, -edge, edge) - head.z;
-
-  // Keep the player out of buildings
-  camera.getWorldPosition(head);
-  for (const s of solids) {
-    if (head.x <= s.minX || head.x >= s.maxX || head.z <= s.minZ || head.z >= s.maxZ) continue;
-    const left = s.minX - head.x, right = s.maxX - head.x;
-    const back = s.minZ - head.z, front = s.maxZ - head.z;
-    const pushX = -left < right ? left : right;
-    const pushZ = -back < front ? back : front;
-    if (Math.abs(pushX) < Math.abs(pushZ)) player.position.x += pushX;
-    else player.position.z += pushZ;
-  }
-}
-
-/* ===== MAIN LOOP ===== */
-createCity();
-createControllers();
-
-let lastTime = null;
-renderer.setAnimationLoop((time) => {
-  const delta = lastTime === null ? 0 : Math.min((time - lastTime) / 1000, 0.05);
-  lastTime = time;
-  readInput();
-  updateMovement(delta);
-  blockWalls();
-  renderer.render(scene, camera);
-});
-</script>
-</body>
-</html>
+function speckle(g, base, amount) {
