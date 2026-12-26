@@ -184,3 +184,17 @@ renderer.setAnimationLoop((time) => {
 </script>
 </body>
 </html>
+// BIGGER MAP
+for (const p of [-80, -60, -40, -20, 0, 20, 40, 60, 80]) {
+  addFlat(8, 170, 0x444444, p, 0.04, 0);
+  addFlat(170, 8, 0x444444, 0, 0.05, p);
+  addFlat(0.15, 170, 0xe8c547, p, 0.06, 0);
+}
+for (const x of [-70, -50, -30, -10, 10, 30, 50, 70]) {
+  for (const z of [-70, -50, -30, -10, 10, 30, 50, 70]) {
+    if (Math.abs(x) <= 30 && Math.abs(z) <= 30) continue; // already built
+    const colors = [0xf2a7a0, 0x8fd3c8, 0xf6d58e, 0xb9a7e0, 0xf5f0e6];
+    const height = 5 + (Math.abs(x * 7 + z * 3) / 10) % 11;
+    addBuilding(x, z, 9, height, colors[(Math.abs(x + z * 3) / 10) % 5]);
+  }
+}
