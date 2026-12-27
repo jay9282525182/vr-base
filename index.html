@@ -1,127 +1,99 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Quest 3 VR Base</title>
-  <style>
-    body { margin: 0; overflow: hidden; }
-  </style>
-
-  <!-- Where the page downloads Three.js from -->
-  <script type="importmap">
-  {
-    "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
-    }
-  }
-  </script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quest 3 VR Base</title>
+<style>
+  body { margin: 0; overflow: hidden; }
+  #note { position: fixed; top: 10px; left: 10px; padding: 8px; background: #fff; color: #000; font: 16px sans-serif; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+} }
+</script>
 </head>
 <body>
+<div id="note">Loading...</div>
 <script type="module">
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
 import { XRControllerModelFactory } from 'three/addons/webxr/XRControllerModelFactory.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// ============================================================
-// 1. SETTINGS
-// ============================================================
+// ===== 1. SETTINGS =====
 const SKY_COLOR = 0xaab7c4;
-const HEIGHT_BOOST = 0;       // In metres. Sitting and feel too short? Try 0.4
+const HEIGHT_BOOST = 0;       // Metres. Sitting and feel too short? Try 0.4
 const STICK_DEADZONE = 0.15;  // Ignores tiny thumbstick wobble
 
-// ============================================================
-// 2. SCENE, CAMERA, RENDERER
-// ============================================================
+// ===== 2. SCENE, CAMERA, RENDERER =====
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(SKY_COLOR);
-scene.fog = new THREE.Fog(SKY_COLOR, 15, 50); // Softens the far edge of the floor
+scene.fog = new THREE.Fog(SKY_COLOR, 15, 50);
 
-const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 200);
-camera.position.set(0, 1.6, 0); // Flat-screen preview only. The headset takes over in VR
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 200);
+camera.position.set(0, 1.6, 0);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(window.devicePixelRatio);
-renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
-renderer.xr.setReferenceSpaceType('local-floor'); // Height 0 = your real floor
+renderer.xr.setReferenceSpaceType('local-floor');
 document.body.appendChild(renderer.domElement);
-document.body.appendChild(VRButton.createButton(renderer));
+document.body.appendChild(VRButton.createButton(renderer, { optionalFeatures: ['body-tracking'] }));
 
-// The "player" group holds your head and hands.
-// To travel around later, move this group (not the camera).
+// Move this group (not the camera) to travel around later
 const player = new THREE.Group();
 player.position.y = HEIGHT_BOOST;
 player.add(camera);
 scene.add(player);
 
-// ============================================================
-// 3. LIGHTING
-// ============================================================
+// ===== 3. LIGHTING =====
 scene.add(new THREE.HemisphereLight(0xffffff, 0x555555, 2));
-
 const sun = new THREE.DirectionalLight(0xffffff, 1.5);
 sun.position.set(3, 10, 5);
 scene.add(sun);
 
-// ============================================================
-// 4. FLOOR AND GRID (each square is 1 metre)
-// ============================================================
+// ===== 4. FLOOR AND GRID (1 metre squares) =====
 const floor = new THREE.Mesh(
   new THREE.PlaneGeometry(100, 100),
   new THREE.MeshStandardMaterial({ color: 0x808285, roughness: 1 })
 );
-floor.rotation.x = -Math.PI / 2; // Lay it flat
+floor.rotation.x = -Math.PI / 2;
 scene.add(floor);
-
 const grid = new THREE.GridHelper(100, 100, 0x5c5e61, 0x5c5e61);
-grid.position.y = 0.005; // Just above the floor to stop flickering
+grid.position.y = 0.005;
 scene.add(grid);
 
-// ============================================================
-// 5. CONTROLLER SHAPES (look like your real controllers)
-// ============================================================
+// ===== 5. CONTROLLERS =====
 const modelFactory = new XRControllerModelFactory();
-
 for (let i = 0; i < 2; i++) {
   const grip = renderer.xr.getControllerGrip(i);
   grip.add(modelFactory.createControllerModel(grip));
   player.add(grip);
 }
 
-// ============================================================
-// 6. CONTROLLER INPUT
-// Use these anywhere, like input.left.stickX or input.right.trigger
-//   stickX:  -1 = left,     +1 = right
-//   stickY:  -1 = forward,  +1 = back
-//   trigger:  0 = released,  1 = fully squeezed
-// ============================================================
+// ===== 6. CONTROLLER INPUT =====
+// stickX: -1 left, +1 right.  stickY: -1 forward, +1 back.  trigger: 0 to 1
 const input = {
   left:  { stickX: 0, stickY: 0, trigger: 0, triggerPressed: false },
   right: { stickX: 0, stickY: 0, trigger: 0, triggerPressed: false }
 };
-
-function deadzone(value) {
-  return Math.abs(value) < STICK_DEADZONE ? 0 : value;
-}
+const deadzone = (v) => Math.abs(v) < STICK_DEADZONE ? 0 : v;
 
 function readControllers() {
-  // Reset first, so nothing gets "stuck" if a controller turns off
   for (const hand of Object.values(input)) {
     hand.stickX = hand.stickY = hand.trigger = 0;
     hand.triggerPressed = false;
   }
-
   const session = renderer.xr.getSession();
   if (!session) return;
-
   for (const source of session.inputSources) {
-    const hand = input[source.handedness]; // 'left' or 'right'
+    const hand = input[source.handedness];
     const pad = source.gamepad;
     if (!hand || !pad || source.hand) continue;
-
-    // Button numbers: 0 trigger, 1 grip, 3 stick click, 4 A or X, 5 B or Y
     hand.stickX = deadzone(pad.axes[2] ?? 0);
     hand.stickY = deadzone(pad.axes[3] ?? 0);
     hand.trigger = pad.buttons[0]?.value ?? 0;
@@ -129,49 +101,171 @@ function readControllers() {
   }
 }
 
-// ============================================================
-// 7. ADD NEW OBJECTS HERE
+// ===== 7. YOUR BODY =====
+const bones = {}, rest = {}, joints = {};
+let man, armLength, problem = '', sawBody = false;
+const noteBox = document.getElementById('note');
+const note = (text) => noteBox.textContent = text;
+
+const pos = (bone) => bones[bone].getWorldPosition(new THREE.Vector3());
+const gap = (from, to) => pos(to).sub(pos(from));                // on the man
+const way = (from, to) => joints[to].clone().sub(joints[from]);  // on you
+
+new GLTFLoader().load('man.glb', (file) => {
+  man = file.scene;
+  man.traverse((o) => {
+    const name = o.name.replace('Bip01_', '');
+    bones[name] = o;
+    rest[name] = o.quaternion.clone();
+    o.frustumCulled = false; // Stops him vanishing
+  });
+  bones.Head.scale.setScalar(0.001); // Hide his head so it doesn't block your eyes
+  man.updateMatrixWorld(true);
+  armLength = gap('L_UpperArm', 'L_Forearm').length() + gap('L_Forearm', 'L_Hand').length();
+  man.visible = false;
+  scene.add(man);
+  note('Man loaded. Press ENTER VR.');
+}, undefined, () => note('Could not load man.glb. Check the file name.'));
+
+// Turn one bone by a world rotation
+function rotateBone(name, change) {
+  const bone = bones[name];
+  const parent = bone.parent.getWorldQuaternion(new THREE.Quaternion());
+  const world = bone.getWorldQuaternion(new THREE.Quaternion()).premultiply(change);
+  bone.quaternion.copy(parent.invert().multiply(world));
+}
+
+// Point a bone in a direction
+function aim(name, child, direction) {
+  rotateBone(name, new THREE.Quaternion().setFromUnitVectors(
+    gap(name, child).normalize(), direction.normalize()));
+}
+
+// Turn a bone using both an "up" and a "sideways" direction
+function facing(up, side) {
+  const y = up.normalize();
+  const z = side.cross(y).normalize();
+  const x = y.clone().cross(z);
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+}
+function turn(name, nowUp, nowSide, wantUp, wantSide) {
+  rotateBone(name, facing(wantUp, wantSide).multiply(facing(nowUp, nowSide).invert()));
+}
+
+// Bend an arm or leg so the hand or foot lands where yours is
+function reach(upper, lower, end, middle, target) {
+  const start = pos(upper);
+  const a = gap(upper, lower).length();
+  const b = gap(lower, end).length();
+  const dir = target.clone().sub(start);
+  const d = THREE.MathUtils.clamp(dir.length(), Math.abs(a - b) + 0.001, a + b - 0.001);
+  dir.normalize();
+  const bend = middle.clone().sub(start);
+  bend.addScaledVector(dir, -bend.dot(dir)).normalize();
+  const along = (a * a - b * b + d * d) / (2 * d);
+  const elbow = start.clone()
+    .addScaledVector(dir, along)
+    .addScaledVector(bend, Math.sqrt(Math.max(a * a - along * along, 0)));
+  aim(upper, lower, elbow.sub(start));
+  aim(lower, end, target.clone().sub(pos(lower)));
+}
+
+// Get your body position from the headset
+function readBody(frame) {
+  if (!frame?.body) return false;
+  const space = renderer.xr.getReferenceSpace();
+  player.updateWorldMatrix(true, false);
+  for (const [name, joint] of frame.body) {
+    const pose = frame.getPose(joint, space);
+    if (!pose) return false;
+    joints[name] ??= new THREE.Vector3();
+    joints[name].copy(pose.transform.position).applyMatrix4(player.matrixWorld);
+  }
+  return true;
+}
+
+// Copy your pose onto the man
+function poseBody() {
+  for (const name in rest) bones[name].quaternion.copy(rest[name]);
+
+  const yourArm = way('left-arm-upper', 'left-arm-lower').length()
+                + way('left-arm-lower', 'left-hand-wrist').length();
+  man.scale.setScalar(THREE.MathUtils.clamp(yourArm / armLength, 0.85, 1.15));
+
+  turn('Pelvis', gap('Pelvis', 'Neck'), gap('R_Thigh', 'L_Thigh'),
+    way('hips', 'neck'), way('right-upper-leg', 'left-upper-leg'));
+  man.position.add(joints.hips.clone().sub(pos('Pelvis')));
+
+  aim('Spine', 'Spine2', way('spine-lower', 'chest'));
+  turn('Spine2', gap('Spine2', 'Neck'), gap('R_UpperArm', 'L_UpperArm'),
+    way('chest', 'neck'), way('right-arm-upper', 'left-arm-upper'));
+  aim('Neck', 'Head', way('neck', 'head'));
+
+  for (const [S, side] of [['L', 'left'], ['R', 'right']]) {
+    const h = `${side}-hand-`;
+
+    reach(`${S}_UpperArm`, `${S}_Forearm`, `${S}_Hand`,
+      joints[`${side}-arm-lower`], joints[`${h}wrist`]);
+    turn(`${S}_Hand`,
+      gap(`${S}_Hand`, `${S}_Finger2`), gap(`${S}_Finger3`, `${S}_Finger1`),
+      way(`${h}wrist`, `${h}middle-phalanx-proximal`),
+      way(`${h}ring-phalanx-proximal`, `${h}index-phalanx-proximal`));
+
+    ['index', 'middle', 'ring', 'little'].forEach((finger, i) => {
+      const bone = `${S}_Finger${i + 1}`, j = `${h}${finger}-phalanx-`;
+      aim(bone, bone + '1', way(j + 'proximal', j + 'intermediate'));
+      aim(bone + '1', bone + '2', way(j + 'intermediate', j + 'distal'));
+    });
+    const t = `${h}thumb-`;
+    aim(`${S}_Finger0`, `${S}_Finger01`, way(t + 'metacarpal', t + 'phalanx-proximal'));
+    aim(`${S}_Finger01`, `${S}_Finger02`, way(t + 'phalanx-proximal', t + 'phalanx-distal'));
+
+    reach(`${S}_Thigh`, `${S}_Calf`, `${S}_Foot`,
+      joints[`${side}-lower-leg`], joints[`${side}-foot-ankle`]);
+    aim(`${S}_Foot`, `${S}_Toe0`, way(`${side}-foot-ankle`, `${side}-foot-ball`));
+  }
+}
+
+function updateBody(frame) {
+  if (!man) return;
+  try {
+    man.visible = readBody(frame);
+    if (man.visible) { poseBody(); sawBody = true; }
+  } catch (error) {
+    man.visible = false;
+    problem = 'Body error: ' + error.message;
+  }
+}
+
+renderer.xr.addEventListener('sessionstart', () => { sawBody = false; problem = ''; });
+renderer.xr.addEventListener('sessionend', () =>
+  note(problem || (sawBody ? 'Body tracking worked.' : 'No body tracking data received.')));
+
+// ===== 8. ADD NEW OBJECTS HERE =====
 // Sizes are in metres. +y is up. -z is straight ahead.
-// Example (remove the // marks to try it):
-//
-// const box = new THREE.Mesh(
-//   new THREE.BoxGeometry(0.5, 0.5, 0.5),
-//   new THREE.MeshStandardMaterial({ color: 0x999999 })
-// );
-// box.position.set(0, 1, -2);
-// scene.add(box);
-// ============================================================
 
 
-// ============================================================
-// 8. PLAYER MOVEMENT (add later)
-// delta = seconds since the last frame (keeps speed steady)
-// ============================================================
+// ===== 9. PLAYER MOVEMENT (add later) =====
 function updateMovement(delta) {
   // Move the "player" group here, using input.left and input.right
 }
 
-// ============================================================
-// 9. MAIN LOOP (runs every frame)
-// ============================================================
+// ===== 10. MAIN LOOP =====
 let lastTime = 0;
-
-renderer.setAnimationLoop((time) => {
+renderer.setAnimationLoop((time, frame) => {
   const delta = THREE.MathUtils.clamp((time - lastTime) / 1000, 0, 0.1);
   lastTime = time;
-
   readControllers();
   updateMovement(delta);
-
+  updateBody(frame);
   renderer.render(scene, camera);
 });
 
-// Keeps the flat preview the right shape if the window changes size
-window.addEventListener('resize', () => {
+addEventListener('resize', () => {
   if (renderer.xr.isPresenting) return;
-  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(innerWidth, innerHeight);
 });
 </script>
 </body>
